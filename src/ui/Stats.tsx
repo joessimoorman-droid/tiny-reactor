@@ -7,9 +7,9 @@ export function Stats({ save, onBack }: { save: SaveData; onBack: () => void }) 
   const tiles: [string, string][] = [
     ['Total runs', String(s.totalRuns)],
     ['Victories', String(s.victories)],
-    ['Highest cycle', String(s.highestCycle)],
+    ['Highest stage', String(s.highestCycle)],
     ['Highest single tick', formatNumber(s.highestTick)],
-    ['Highest cycle energy', formatNumber(s.highestCycleEnergy)],
+    ['Highest stage energy', formatNumber(s.highestCycleEnergy)],
     ['Research earned', `${s.totalRpEarned} RP`],
   ];
   return (

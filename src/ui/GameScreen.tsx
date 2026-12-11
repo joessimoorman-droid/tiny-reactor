@@ -2,16 +2,16 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   MAIN_CYCLES,
+  PERK_EVERY,
   TICKS_PER_CYCLE,
   TUTORIAL_HINTS,
   canReroll,
   chooseOffer,
+  choosePerk,
   currentBreakdown,
   endRun,
   enterEndless,
-  firstEmptySlot,
   msPerTick,
-  projectCycle,
   rerollOffer,
   rpForRun,
   runSummary,
@@ -23,12 +23,15 @@ import {
   type TickResult,
 } from '../game';
 import { Breakdown } from './Breakdown';
+import { City, type CityMood } from './City';
 import { devHook } from './devHook';
-import { formatNumber, reactorIntensity } from './format';
+import { formatNumber, reactorIntensity, townName } from './format';
 import { Icon } from './icons';
 import { OfferPanel } from './OfferPanel';
+import { PerkPanel } from './PerkPanel';
 import { Reactor, type Burst, type BurstKind } from './Reactor';
 import { storeRun } from './runStorage';
+import { PerkList, SetBonuses } from './SetBonuses';
 import { Slots } from './Slots';
 
 export type Speed = 1 | 3;
@@ -69,7 +72,6 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
   const [floaters, setFloaters] = useState<Floater[]>([]);
   const [bursts, setBursts] = useState<(Burst & { born: number })[]>([]);
   const [pulse, setPulse] = useState(0);
-  const [picking, setPicking] = useState<number | null>(null);
   const [dealt, setDealt] = useState(0);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const pausedBeforeConfirm = useRef(false);
@@ -87,10 +89,10 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
     const newBursts: (Burst & { born: number })[] = [];
     for (const r of results) {
       const tags: string[] = [];
-      if (r.capacitor) tags.push(`CHARGE ×${r.breakdown.capacitorMult}`);
+      if (r.pulse && r.breakdown.pulseMult > 1) tags.push(`PULSE ×${formatNumber(r.breakdown.pulseMult)}`);
       if (r.crit) tags.push(`CRIT ×${r.breakdown.critMult}`);
       if (r.echo) tags.push(`ECHO ×${1 + r.echo}`);
-      const kind = r.crit ? 'crit' : r.echo ? 'echo' : r.capacitor ? 'capacitor' : 'plain';
+      const kind = r.crit ? 'crit' : r.echo ? 'echo' : r.pulse && r.breakdown.pulseMult > 1 ? 'capacitor' : 'plain';
       newFloaters.push({
         id: ++fxId,
         born: now,
@@ -101,7 +103,7 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
         big: tags.length > 0,
       });
       const kinds: BurstKind[] = [];
-      if (r.capacitor) kinds.push('capacitor');
+      if (r.pulse && r.breakdown.pulseMult > 1) kinds.push('capacitor');
       if (r.crit) kinds.push('crit');
       if (r.echo) kinds.push('echo');
       if (r.justSecured) kinds.push('secured');
@@ -178,28 +180,28 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
     };
   }, []);
 
-  const pickCard = useCallback(
-    (i: number) => {
+  const choose = useCallback(
+    (i: number, slot?: number) => {
       const s = runRef.current;
       if (s.phase !== 'offer' || !s.offer[i]) return;
-      if (firstEmptySlot(s) >= 0) commit(chooseOffer(s, i));
-      else setPicking(i);
+      commit(chooseOffer(s, i, slot));
     },
     [commit],
   );
-  const chooseSlot = (slot: number) => {
-    if (picking === null) return;
-    commit(chooseOffer(runRef.current, picking, slot));
-    setPicking(null);
-  };
+  const pickPerk = useCallback(
+    (i: number) => {
+      const s = runRef.current;
+      if (s.phase !== 'perk' || !s.perkOffer[i]) return;
+      commit(choosePerk(s, i));
+    },
+    [commit],
+  );
   const skip = useCallback(() => {
     if (runRef.current.phase !== 'offer') return;
-    setPicking(null);
     commit(skipOffer(runRef.current));
   }, [commit]);
   const reroll = useCallback(() => {
     if (!canReroll(runRef.current)) return;
-    setPicking(null);
     setDealt((d) => d + 1);
     commit(rerollOffer(runRef.current));
   }, [commit]);
@@ -220,7 +222,7 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
     commit(enterEndless(runRef.current));
   };
 
-  // Keyboard: space = pause, F = speed, 1/2/3 = cards, S = skip, R = reroll / restart, Esc = back.
+  // Keyboard: Space pause, F speed, 1-4 perks, R restart, Esc closes dialogs. Offer keys live in OfferPanel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -234,26 +236,22 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
         setPause(!pausedRef.current);
       } else if (e.key === 'f' || e.key === 'F') {
         onSpeed(speedRef.current === 1 ? 3 : 1);
-      } else if (s.phase === 'offer') {
-        if (e.key === 'Escape') setPicking(null);
-        else if (picking === null && ['1', '2', '3'].includes(e.key)) pickCard(Number(e.key) - 1);
-        else if (picking === null && (e.key === 's' || e.key === 'S')) skip();
-        else if (picking === null && (e.key === 'r' || e.key === 'R')) reroll();
+      } else if (s.phase === 'perk' && /^[1-4]$/.test(e.key)) {
+        pickPerk(Number(e.key) - 1);
       } else if (s.phase === 'over' && (e.key === 'r' || e.key === 'R')) {
         onNewRun();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [confirmAbandon, cancelAbandon, picking, pickCard, skip, reroll, onNewRun, onSpeed, setPause]);
+  }, [confirmAbandon, cancelAbandon, pickPerk, onNewRun, onSpeed, setPause]);
 
   const b = currentBreakdown(run);
   const running = run.phase === 'running';
-  const intensity = running || run.phase === 'offer' ? reactorIntensity(b.rate) : run.phase === 'victory' ? 1 : 0;
+  const intensity = running || run.phase === 'offer' || run.phase === 'perk' ? reactorIntensity(b.rate) : run.phase === 'victory' ? 1 : 0;
   const progress = Math.min(1, run.target > 0 ? run.energy / run.target : 0);
   const secondsLeft = TICKS_PER_CYCLE - run.tick;
   const tickMs = msPerTick(paused ? 0 : speed, run.secured);
-  const forecast = projectCycle(run.slots, run.config);
   const over = run.phase === 'over';
   const mood = over
     ? run.outcome === 'defeat'
@@ -266,6 +264,9 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
         : run.secured
           ? 'secured'
           : 'normal';
+  const cityMood: CityMood = over ? 'dark' : run.phase === 'victory' ? 'victory' : 'normal';
+  const cityLight = running && !run.secured ? 0.08 + 0.92 * progress : 1;
+  const failedStage = over && run.history.at(-1)?.success === false;
 
   const hint = TUTORIAL_HINTS.find(
     (h) =>
@@ -277,15 +278,25 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
 
   return (
     <div className={`game phase-${run.phase} ${run.secured ? 'is-secured' : ''}`}>
+      <City stage={run.cycle} light={cityLight} mood={cityMood} />
       <header className="topbar">
-        <button type="button" className="icon-btn" onClick={() => { setPause(true); onExit(); }} aria-label="Back to title (run is kept)" title="Title screen">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => {
+            setPause(true);
+            onExit();
+          }}
+          aria-label="Back to title (run is kept)"
+          title="Title screen"
+        >
           <Icon name="home" size={20} />
         </button>
         <div className="brand-sm">
           TINY<span>REACTOR</span>
         </div>
         <div className="cycle-label" data-testid="cycle">
-          <span className="muted">Cycle</span> <strong>{run.cycle}</strong>
+          <span className="muted">Stage</span> <strong>{run.cycle}</strong>
           {run.cycle <= MAIN_CYCLES && !run.endless ? <span className="muted"> / {MAIN_CYCLES}</span> : <span className="endless-tag">Endless</span>}
         </div>
         <div className="controls">
@@ -327,38 +338,56 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
       </header>
 
       <main className="arena">
-        <aside className="panel cycle-panel">
-          <div className="stat timer">
-            <span className="stat-label">Cycle ends in</span>
-            <span className="stat-value" data-testid="countdown">
-              {secondsLeft}
-              <small>s</small>
-              {run.secured && running && <span className="ff" title="Target secured: fast-forwarding">»</span>}
-            </span>
-            <div className="timebar">
-              <div style={{ transform: `scaleX(${run.tick / TICKS_PER_CYCLE})`, transitionDuration: `${Number.isFinite(tickMs) ? tickMs : 0}ms` }} />
+        <div className="left-col">
+          <aside className="panel cycle-panel">
+            <div className="stat timer">
+              <span className="stat-label">Stage ends in</span>
+              <span className="stat-value" data-testid="countdown">
+                {secondsLeft}
+                <small>s</small>
+                {run.secured && running && (
+                  <span className="ff" title="Demand met: fast-forwarding">
+                    »
+                  </span>
+                )}
+              </span>
+              <div className="timebar">
+                <div style={{ transform: `scaleX(${run.tick / TICKS_PER_CYCLE})`, transitionDuration: `${Number.isFinite(tickMs) ? tickMs : 0}ms` }} />
+              </div>
             </div>
-          </div>
-          <div className="stat">
-            <span className="stat-label">Target</span>
-            <span className="stat-value" data-testid="target">{formatNumber(run.target)}</span>
-          </div>
-          <div className="stat forecast">
-            <span className="stat-label">Forecast</span>
-            <span className={`stat-value ${forecast >= run.target ? 'ok' : 'low'}`}>≈{formatNumber(forecast)}</span>
-          </div>
-          <ol className="pips" aria-label="Cycles">
-            {Array.from({ length: MAIN_CYCLES }, (_, i) => i + 1).map((c) => {
-              const rec = run.history.find((h) => h.cycle === c);
-              const state = rec ? (rec.success ? 'done' : 'failed') : c === run.cycle ? 'now' : '';
-              return <li key={c} className={state} title={`Cycle ${c}`} />;
-            })}
-          </ol>
-        </aside>
+            <div className="stat">
+              <span className="stat-label">Demand</span>
+              <span className="stat-value" data-testid="target">
+                {formatNumber(run.target)}
+              </span>
+            </div>
+            <div className="stat town">
+              <span className="stat-label">Powering</span>
+              <span className="town-name" data-testid="town">
+                {townName(run.cycle)}
+              </span>
+            </div>
+            <ol className="pips" aria-label={`Stage ${run.cycle} of ${MAIN_CYCLES}`}>
+              {Array.from({ length: MAIN_CYCLES }, (_, i) => i + 1).map((c) => {
+                const rec = run.history.find((h) => h.cycle === c);
+                const state = rec ? (rec.success ? 'done' : 'failed') : c === run.cycle ? 'now' : '';
+                return (
+                  <li key={c} className={`${state} ${c % PERK_EVERY === 0 ? 'perk-stage' : ''}`} title={`Stage ${c}${c % PERK_EVERY === 0 ? ' · perk' : ''}`} />
+                );
+              })}
+            </ol>
+          </aside>
+          <aside className="panel build-panel">
+            <SetBonuses run={run} />
+            <PerkList perks={run.perks} />
+          </aside>
+        </div>
 
         <section className="core-col">
           <div className="energy">
-            <div className="energy-value" data-testid="energy">{formatNumber(run.energy)}</div>
+            <div className="energy-value" data-testid="energy">
+              {formatNumber(run.energy)}
+            </div>
             <div className="energy-rate">
               <strong data-testid="rate">+{formatNumber(b.rate)}</strong>/s
             </div>
@@ -375,7 +404,7 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
             </div>
             {run.secured && running && (
               <div className="secured-banner" key={run.cycle}>
-                Target secured
+                Demand met
               </div>
             )}
             {paused && running && (
@@ -386,13 +415,20 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
               </button>
             )}
           </div>
-          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label="Progress to target">
+          <div
+            className="progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+            aria-label="Energy towards the demand"
+          >
             <div className="progress-fill" style={{ transform: `scaleX(${progress})` }} />
             <div className="progress-text">
               <span>
                 {formatNumber(run.energy)} / {formatNumber(run.target)}
               </span>
-              <span>{run.secured ? 'SECURED' : `${Math.floor(progress * 100)}%`}</span>
+              <span>{run.secured ? 'POWERED' : `${Math.floor(progress * 100)}%`}</span>
             </div>
           </div>
         </section>
@@ -408,18 +444,14 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
       </footer>
 
       {run.phase === 'offer' && (
-        <div className="overlay">
-          <OfferPanel
-            run={run}
-            picking={picking}
-            dealt={dealt}
-            onPick={pickCard}
-            onReplace={setPicking}
-            onSlot={chooseSlot}
-            onCancel={() => setPicking(null)}
-            onSkip={skip}
-            onReroll={reroll}
-          />
+        <div className="overlay offer-overlay">
+          <OfferPanel run={run} dealt={dealt} onChoose={choose} onSkip={skip} onReroll={reroll} />
+        </div>
+      )}
+
+      {run.phase === 'perk' && (
+        <div className="overlay perk-overlay">
+          <PerkPanel run={run} onChoose={pickPerk} />
         </div>
       )}
 
@@ -435,8 +467,11 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
           </div>
           <div className="end-card" role="dialog" aria-modal="true" aria-labelledby="end-title">
             <div className="victory-rays" aria-hidden="true" />
-            <p className="eyebrow">Cycle {MAIN_CYCLES} cleared</p>
-            <h2 id="end-title" className="end-title">Reactor stabilised</h2>
+            <p className="eyebrow">Stage {MAIN_CYCLES} powered</p>
+            <h2 id="end-title" className="end-title">
+              The city shines
+            </h2>
+            <p className="end-sub">Your tiny reactor grew a hamlet into a megacity.</p>
             <RunStats run={run} />
             <p className="end-rp">
               +{rpForRun(runSummary(endRun(run)))} RP <span className="muted">on finishing</span>
@@ -449,7 +484,7 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
                 Endless mode
               </button>
             </div>
-            <p className="muted small">Endless: targets grow ×1.4 per cycle, +1 RP each, until the core fails.</p>
+            <p className="muted small">Endless: demand grows ×1.4 per stage, +1 RP each, until the grid fails.</p>
           </div>
         </div>
       )}
@@ -459,12 +494,19 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
           <div className="end-card" role="dialog" aria-modal="true" aria-labelledby="end-title">
             <p className="eyebrow">
               {run.outcome === 'victory'
-                ? 'Run complete'
-                : run.history.at(-1)?.success === false
-                  ? `Failed at cycle ${run.cycle}`
-                  : `Abandoned at cycle ${run.cycle}`}
+                ? `Endless run ended at stage ${run.cycle}`
+                : failedStage
+                  ? `Demand not met at stage ${run.cycle}`
+                  : `Abandoned at stage ${run.cycle}`}
             </p>
-            <h2 id="end-title" className="end-title">{run.outcome === 'victory' ? 'Endless run over' : 'Core collapse'}</h2>
+            <h2 id="end-title" className="end-title">
+              {run.outcome === 'victory' ? 'Grid overloaded' : 'Blackout'}
+            </h2>
+            <p className="end-sub">
+              {run.outcome === 'victory'
+                ? 'The megacity finally outgrew its reactor.'
+                : `The ${townName(run.cycle).toLowerCase()} went dark.`}
+            </p>
             <RunStats run={run} />
             <p className="end-rp" data-testid="rp-earned">
               +{rpEarned ?? 0} RP <span className="muted">earned · {save.rp} RP total</span>
@@ -487,7 +529,7 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
             <h2 id="confirm-title">Abandon this run?</h2>
             <p>
               It counts as a {run.endless ? 'finished endless run' : 'defeat'}. You still earn{' '}
-              <strong>{rpForRun(runSummary(endRun(run)))} RP</strong> for the cycles you cleared.
+              <strong>{rpForRun(runSummary(endRun(run)))} RP</strong> for the stages you powered.
             </p>
             <div className="end-actions">
               <button type="button" className="btn" onClick={cancelAbandon} data-action="cancel-abandon" autoFocus>
@@ -503,7 +545,9 @@ export function GameScreen({ initialRun, save, speed, onSpeed, onHintSeen, onRun
 
       {hint && !confirmAbandon && (
         <div className={`hint hint-${hint.id}`} role="status">
-          <span className="hint-step">Tip {TUTORIAL_HINTS.indexOf(hint) + 1}/{TUTORIAL_HINTS.length}</span>
+          <span className="hint-step">
+            Tip {TUTORIAL_HINTS.indexOf(hint) + 1}/{TUTORIAL_HINTS.length}
+          </span>
           <p>{hint.text}</p>
           <button type="button" className="btn small" onClick={() => onHintSeen(hint.id)} data-action="dismiss-hint">
             Got it
@@ -520,12 +564,12 @@ function RunStats({ run }: { run: RunState }) {
   return (
     <dl className="run-stats">
       <div>
-        <dt>Cycles cleared</dt>
+        <dt>Stages powered</dt>
         <dd>{cleared}</dd>
       </div>
       {last && (
         <div>
-          <dt>Last cycle</dt>
+          <dt>Last stage</dt>
           <dd>
             {formatNumber(last.energy)} <span className="muted">/ {formatNumber(last.target)}</span>
           </dd>
@@ -536,7 +580,7 @@ function RunStats({ run }: { run: RunState }) {
         <dd>{formatNumber(run.highestTick)}</dd>
       </div>
       <div>
-        <dt>Best cycle</dt>
+        <dt>Best stage</dt>
         <dd>{formatNumber(run.highestCycleEnergy)}</dd>
       </div>
     </dl>

@@ -1,6 +1,6 @@
 /** The animated reactor core: pure SVG + CSS, driven by intensity (0..1) and per-tick pulses. */
 import type { CSSProperties } from 'react';
-import { MODULES, type Slots } from '../game';
+import { CORES, type Slots } from '../game';
 
 export type BurstKind = 'capacitor' | 'echo' | 'crit' | 'secured';
 
@@ -69,7 +69,7 @@ export function Reactor({ intensity, slots, pulse, bursts = [], mood = 'normal',
           return (
             <g key={idx} transform={`translate(${Math.cos(a) * 76} ${Math.sin(a) * 76})`}>
               <circle r="7" className="rc-node-ring" />
-              <circle r="4" className={`rc-node ${m ? `on r-${MODULES[m].rarity}` : ''}`} />
+              <circle r={m ? 3.4 + 0.45 * m.level : 4} className={`rc-node ${m ? `on c-${CORES[m.id].category}` : ''}`} />
             </g>
           );
         })}

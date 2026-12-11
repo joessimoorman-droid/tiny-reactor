@@ -1,179 +1,188 @@
 /** Bot strategies for the balance simulation. */
 import {
-  BALANCE,
-  countModules,
+  CORES,
+  applyPlacement,
   cycleTarget,
-  projectCycle,
-  type ModuleCounts,
-  type ModuleId,
+  placementFor,
+  type Category,
+  type CoreId,
+  type PerkId,
+  type Placement,
   type Rng,
   type RunState,
   type Slots,
 } from '../game';
+import { expectedStage } from './project';
 
-export type Decision = { kind: 'pick'; index: number; slot?: number } | { kind: 'skip' } | { kind: 'reroll' };
+export type Decision = { kind: 'pick'; index: number; slot: number } | { kind: 'skip' } | { kind: 'reroll' };
 
 export interface Bot {
   name: string;
   decide(s: RunState, rng: Rng): Decision;
+  decidePerk(s: RunState, rng: Rng): number;
 }
 
-const project = (s: RunState, slots: Slots) => projectCycle(slots, s.config);
-
-function applyDecision(s: RunState, d: Decision): Slots {
-  if (d.kind !== 'pick') return s.slots;
-  const slots = [...s.slots];
-  slots[d.slot ?? slots.indexOf(null)] = s.offer[d.index];
-  return slots;
+interface Option {
+  d: Decision;
+  slots: Slots;
+  placement: Placement | 'skip';
+  /** Category of the core in the target slot before the move (replace only). */
+  replaced: CoreId | null;
+  value: number;
 }
 
-/** Every legal pick/placement plus skip, with its projected next-cycle output. */
-function options(s: RunState, allowed?: (id: ModuleId) => boolean): { d: Decision; value: number }[] {
-  const out: { d: Decision; value: number }[] = [{ d: { kind: 'skip' }, value: project(s, s.slots) }];
-  const empty = s.slots.indexOf(null);
+const project = (s: RunState, slots: Slots, stage = s.cycle + 1, perks: readonly PerkId[] = s.perks) =>
+  expectedStage({ slots, config: s.config, perks }, stage);
+
+/** Every legal pick/placement plus skip, with its projected next-stage output. */
+function options(s: RunState): Option[] {
+  const out: Option[] = [{ d: { kind: 'skip' }, slots: s.slots, placement: 'skip', replaced: null, value: project(s, s.slots) }];
   s.offer.forEach((id, index) => {
-    if (allowed && !allowed(id)) return;
-    const targets = new Set<number>();
-    if (empty >= 0) targets.add(empty);
-    const seen = new Set<ModuleId>();
-    s.slots.forEach((m, i) => {
-      if (m && !seen.has(m)) {
-        seen.add(m);
-        targets.add(i);
-      }
+    const seen = new Set<string>();
+    s.slots.forEach((cur, slot) => {
+      const key = cur ? `${cur.id}:${cur.level}` : 'empty';
+      if (seen.has(key)) return;
+      seen.add(key);
+      const placement = placementFor(s.slots, id, slot);
+      if (placement === 'maxed') return;
+      const slots = applyPlacement(s.slots, id, slot, s.perks);
+      out.push({ d: { kind: 'pick', index, slot }, slots, placement, replaced: cur?.id ?? null, value: project(s, slots) });
     });
-    for (const slot of targets) {
-      const d: Decision = { kind: 'pick', index, slot };
-      out.push({ d, value: project(s, applyDecision(s, d)) });
-    }
   });
   return out;
 }
 
-function best(opts: { d: Decision; value: number }[]): { d: Decision; value: number } {
-  return opts.reduce((a, b) => (b.value > a.value ? b : a));
+const best = <T extends { value: number }>(xs: T[]): T => xs.reduce((a, b) => (b.value > a.value ? b : a));
+
+/** Projection with empty slots imagined as level-1 Fuel Rods, a few stages ahead. */
+const potential = (s: RunState, slots: Slots) =>
+  project(
+    s,
+    slots.map((m) => m ?? { id: 'generator', level: 1 }),
+    s.cycle + 4,
+  );
+
+const SAFETY = 1.1;
+
+/** Picks by long-term potential among options that keep the next stage safe; else the best projection. */
+function choose(s: RunState, opts: Option[], fallback: Option[] = opts, bias: (o: Option) => number = () => 1): Option | null {
+  const need = cycleTarget(s.cycle + 1) * SAFETY;
+  const safe = opts.filter((o) => o.value >= need);
+  if (safe.length === 0) {
+    if (opts !== fallback) return null;
+    return best(fallback);
+  }
+  return best(safe.map((o) => ({ ...o, value: potential(s, o.slots) * bias(o) + o.value * 1e-9 })));
 }
 
-/** Projection with empty slots imagined as Generators: credits multipliers for future flat picks. */
-const potential = (s: RunState, slots: Slots) => project(s, slots.map((m) => m ?? 'generator'));
+/** Heuristic value of perks that do not change production directly. */
+const PERK_HEURISTIC: Partial<Record<PerkId, number>> = {
+  freshStock: 1.06,
+  prospecting: 1.06,
+  wideCatalogue: 1.1,
+  rapidPrototyping: 1.12,
+  prefabCores: 1.1,
+};
 
-/**
- * Smart bot: among choices whose projected next cycle clears the next target with a margin,
- * takes the one with the best long-term potential; if none is safe, maximises the projection.
- * Rerolls when nothing improves the build.
- */
+function smartPerk(s: RunState): number {
+  let bestI = 0;
+  let bestV = -1;
+  s.perkOffer.forEach((p, i) => {
+    const perks = [...s.perks, p];
+    const slots = p === 'expansionBay' ? [...s.slots, null] : s.slots;
+    const filled = slots.map((m) => m ?? { id: 'generator' as CoreId, level: 1 });
+    const v = project(s, filled, s.cycle + 4, perks) * (PERK_HEURISTIC[p] ?? 1);
+    if (v > bestV) {
+      bestV = v;
+      bestI = i;
+    }
+  });
+  return bestI;
+}
+
 export const smartBot: Bot = {
-  name: 'smart (projection)',
-  decide(s) {
-    const opts = options(s);
-    const need = cycleTarget(s.cycle + 1) * 1.1;
-    const safe = opts.filter((o) => o.value >= need);
-    if (safe.length === 0) return best(opts).d;
-    const scored = safe.map((o) => ({ d: o.d, value: potential(s, applyDecision(s, o.d)) + o.value * 1e-6 }));
-    const top = best(scored);
-    if (top.d.kind === 'skip' && s.rerollsLeft > 0) return { kind: 'reroll' };
-    return top.d;
+  name: 'smart',
+  decide: (s) => {
+    const o = choose(s, options(s));
+    if (o && o.d.kind === 'skip' && s.freeRerolls + s.rerollsLeft > 0) return { kind: 'reroll' };
+    return o!.d;
   },
+  decidePerk: smartPerk,
+};
+
+/** Smart, but prefers upgrading an installed core whenever an upgrade is safe. */
+export const upgraderBot: Bot = {
+  name: 'smart, prefers upgrades',
+  decide: (s) => {
+    const opts = options(s);
+    const up = choose(
+      s,
+      opts.filter((o) => o.placement === 'upgrade'),
+      opts,
+    );
+    return (up ?? choose(s, opts))!.d;
+  },
+  decidePerk: smartPerk,
+};
+
+/** Smart, but never upgrades unless nothing else is safe: always a new copy. */
+export const copiesBot: Bot = {
+  name: 'smart, prefers copies',
+  decide: (s) => {
+    const opts = options(s);
+    const o = choose(
+      s,
+      opts.filter((x) => x.placement !== 'upgrade'),
+      opts,
+    );
+    return (o ?? choose(s, opts))!.d;
+  },
+  decidePerk: smartPerk,
 };
 
 export const randomBot: Bot = {
   name: 'random picks',
   decide(s, rng) {
     const index = rng.int(s.offer.length);
+    const id = s.offer[index];
     const empty = s.slots.indexOf(null);
-    return { kind: 'pick', index, slot: empty >= 0 ? empty : rng.int(s.slots.length) };
+    const same = s.slots.findIndex((m) => m?.id === id && placementFor(s.slots, id, s.slots.indexOf(m)) === 'upgrade');
+    if (same >= 0 && (empty < 0 || rng.next() < 0.5)) return { kind: 'pick', index, slot: same };
+    if (empty >= 0) return { kind: 'pick', index, slot: empty };
+    const legal = s.slots.map((_, i) => i).filter((i) => placementFor(s.slots, id, i) !== 'maxed');
+    if (legal.length === 0) return { kind: 'skip' };
+    return { kind: 'pick', index, slot: legal[rng.int(legal.length)] };
   },
+  decidePerk: (s, rng) => rng.int(s.perkOffer.length),
 };
 
-type Score = (id: ModuleId, c: ModuleCounts) => number | null;
-
 /**
- * Themed bot: takes the highest-scoring wanted card, replacing the least wanted module when full.
- * With no wanted card it fills empty slots with the best projected card. If its choice would
- * miss the next target, it falls back to the smart choice (a sensible player would too).
+ * Category-focused bot: plays like the smart bot, but scores cores of its category ×THEME_BIAS
+ * (upgrading them, filling empty slots with them, or replacing off-category cores) and never
+ * replaces its own category's cores. Rerolls offers without any core of its category.
  */
-function themedBot(name: string, score: Score, survive = true): Bot {
+const THEME_BIAS = 1.35;
+function categoryBot(category: Category, label: string): Bot {
+  const inCat = (id: CoreId | null) => !!id && CORES[id].category === category;
   return {
-    name,
+    name: `${label} focus`,
     decide(s) {
-      const c = countModules(s.slots);
-      const sc = (id: ModuleId | null) => (id ? (score(id, c) ?? -Infinity) : -Infinity);
-      let d: Decision = { kind: 'skip' };
-      let bestIdx = -1;
-      s.offer.forEach((id, i) => {
-        if (score(id, c) !== null && (bestIdx < 0 || sc(id) > sc(s.offer[bestIdx]))) bestIdx = i;
-      });
-      const empty = s.slots.indexOf(null);
-      if (bestIdx >= 0) {
-        if (empty >= 0) d = { kind: 'pick', index: bestIdx, slot: empty };
-        else {
-          let worst = 0;
-          s.slots.forEach((m, i) => {
-            if (sc(m) < sc(s.slots[worst])) worst = i;
-          });
-          if (sc(s.slots[worst]) < sc(s.offer[bestIdx])) d = { kind: 'pick', index: bestIdx, slot: worst };
-        }
-      } else if (empty >= 0) {
-        d = best(options(s).filter((o) => o.d.kind === 'pick' && o.d.slot === empty)).d;
-      }
-      if (survive) {
-        const value = project(s, applyDecision(s, d));
-        if (value < cycleTarget(s.cycle + 1)) {
-          const top = best(options(s));
-          if (top.value > value) return top.d;
-        }
-      }
-      return d;
+      const opts = options(s).filter((x) => !(x.placement === 'replace' && inCat(x.replaced)));
+      if (!s.offer.some(inCat) && s.freeRerolls + s.rerollsLeft > 0) return { kind: 'reroll' };
+      const onTheme = (o: Option) => o.d.kind === 'pick' && inCat(s.offer[o.d.index]);
+      return (choose(s, opts, opts, (o) => (onTheme(o) ? THEME_BIAS : 1)) ?? best(opts)).d;
     },
+    decidePerk: smartPerk,
   };
 }
 
-const ranked =
-  (...ids: ModuleId[]): Score =>
-  (id) => {
-    const i = ids.indexOf(id);
-    return i < 0 ? null : ids.length - i;
-  };
+export const CATEGORY_BOTS: Bot[] = [
+  categoryBot('fission', 'Fission'),
+  categoryBot('control', 'Control'),
+  categoryBot('pulse', 'Pulse'),
+  categoryBot('grid', 'Grid'),
+  categoryBot('exotic', 'Exotic'),
+];
 
-export const greedyFlatBot = themedBot(
-  'greedy flat',
-  (id) =>
-    ({
-      superconductor: BALANCE.superconductorBase,
-      generator: BALANCE.generatorBase,
-      converter: BALANCE.converterPerTick * 9.5,
-      recycler: 1,
-    })[id as string] ?? null,
-  false,
-);
+export const BOTS: Bot[] = [randomBot, ...CATEGORY_BOTS, copiesBot, upgraderBot, smartBot];
 
-export const genAmpBot = themedBot('Generator+Amplifier', (id, c) => {
-  if (id === 'generator') return c.generator <= c.amplifier + 1 ? 10 : 8;
-  if (id === 'amplifier') return c.amplifier < c.generator ? 9 : 7;
-  return ranked('overclock', 'singularity')(id, c);
-});
-
-export const capEchoBot = themedBot('Capacitor+Echo', ranked('echo', 'capacitor', 'singularity', 'superconductor', 'overclock'));
-
-export const accelBot = themedBot('Accelerator+multipliers', ranked('singularity', 'accelerator', 'overclock', 'superconductor'));
-
-export const twinBot = themedBot('Twin Core stacking', ranked('twin', 'singularity', 'superconductor'));
-
-export const resonatorBot = themedBot('Resonator+Critical', ranked('singularity', 'resonator', 'critical', 'superconductor', 'overclock'));
-
-/** Keeps slots empty for Recyclers: only takes Recyclers and multipliers, and only if they help. */
-export const recyclerBot: Bot = {
-  name: 'Recycler (empty slots)',
-  decide(s) {
-    const allowed = new Set<ModuleId>(['recycler', 'overclock', 'singularity', 'capacitor', 'echo', 'critical', 'battery']);
-    const opts = options(s, (id) => allowed.has(id));
-    const top = best(opts);
-    if (top.value < cycleTarget(s.cycle + 1)) {
-      const any = best(options(s));
-      if (any.value > top.value) return any.d;
-    }
-    return top.d;
-  },
-};
-
-export const BOTS: Bot[] = [randomBot, greedyFlatBot, genAmpBot, capEchoBot, accelBot, recyclerBot, twinBot, resonatorBot, smartBot];

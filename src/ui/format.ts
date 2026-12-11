@@ -56,3 +56,30 @@ export function reactorIntensity(rate: number): number {
   if (!(rate > 0)) return 0;
   return Math.min(1, Math.max(0, Math.log10(1 + rate) / 6));
 }
+
+/** Flavour name for the settlement the reactor powers at a stage (grows with the run). */
+export function townName(stage: number): string {
+  if (stage <= 3) return 'Hamlet';
+  if (stage <= 7) return 'Village';
+  if (stage <= 11) return 'Town';
+  if (stage <= 15) return 'City';
+  if (stage <= 19) return 'Metropolis';
+  return 'Megacity';
+}
+
+/** Compact label for an active set bonus value (current state, for the set panel). */
+export function shortSetLabel(category: 'fission' | 'control' | 'pulse' | 'grid' | 'exotic', value: number): string {
+  const pct = (x: number) => `+${formatNumber(Math.round(x * 1000) / 10)}%`;
+  switch (category) {
+    case 'fission':
+      return `${pct(value)} base`;
+    case 'control':
+      return `${formatMult(1 + value)} all`;
+    case 'pulse':
+      return `${formatMult(1 + value)} pulse`;
+    case 'grid':
+      return `${pct(value)}/core`;
+    case 'exotic':
+      return `${pct(value)} crit`;
+  }
+}

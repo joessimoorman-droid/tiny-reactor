@@ -1,4 +1,6 @@
-export * from './modules';
+export * from './cores';
+export * from './sets';
+export * from './perks';
 export * from './rng';
 export * from './production';
 export * from './offers';

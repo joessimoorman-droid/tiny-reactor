@@ -105,6 +105,6 @@ export default function App() {
     return <Research save={save} runActive={run !== null} onBuy={(id: UpgradeId) => updateSave((s) => purchaseUpgrade(s, id))} onBack={back} />;
   }
   if (screen === 'stats') return <Stats save={save} onBack={back} />;
-  if (screen === 'help') return <HowTo onBack={back} />;
+  if (screen === 'help') return <HowTo save={save} onBack={back} />;
   return <Home save={save} hasRun={run !== null} onPlay={play} onNavigate={setScreen} />;
 }

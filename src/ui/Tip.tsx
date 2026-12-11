@@ -15,6 +15,13 @@ interface TipProps {
 
 const MARGIN = 8;
 
+/** Touch input also produces emulated mouse hovers; ignore hovers right after a touch. */
+let lastTouch = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => e.pointerType !== 'mouse' && (lastTouch = performance.now()), true);
+}
+const recentTouch = () => performance.now() - lastTouch < 1000;
+
 export function Tip({ content, children, className, tapToggle = true }: TipProps) {
   const anchor = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
@@ -55,9 +62,10 @@ export function Tip({ content, children, className, tapToggle = true }: TipProps
     <div
       ref={anchor}
       className={className}
-      onPointerEnter={(e) => e.pointerType === 'mouse' && setOpen((o) => o ?? 'hover')}
+      onPointerEnter={(e) => e.pointerType === 'mouse' && !recentTouch() && setOpen((o) => o ?? 'hover')}
       onPointerLeave={(e) => e.pointerType === 'mouse' && setOpen((o) => (o === 'hover' ? null : o))}
-      onFocus={() => setOpen((o) => o ?? 'hover')}
+      // Keyboard focus only: a tap also focuses the button, which must not pop a tooltip over drop targets.
+      onFocus={(e) => (e.target as HTMLElement).matches?.(':focus-visible') && setOpen((o) => o ?? 'hover')}
       onBlur={() => setOpen((o) => (o === 'hover' ? null : o))}
       onClick={() => tapToggle && setOpen((o) => (o === 'pinned' ? null : 'pinned'))}
     >

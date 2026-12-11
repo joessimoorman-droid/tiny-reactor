@@ -99,7 +99,149 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M12 17c-2.8 0-5-2.2-5-5" />
     </>
   ),
+  thorium: (
+    <>
+      <path d="M12 2.8 20 7.4v9.2l-8 4.6-8-4.6V7.4z" />
+      <path d="M8.5 9h7M12 9v7.5" />
+    </>
+  ),
+  rods: (
+    <>
+      <path d="M4 4h16" />
+      <path d="M7 4v9M12 4v14M17 4v9" />
+      <circle cx="7" cy="15.5" r="1.6" />
+      <circle cx="17" cy="15.5" r="1.6" />
+      <path d="M12 18v2.5" />
+    </>
+  ),
+  surge: (
+    <>
+      <path d="M2.5 14h3l2-5 3 10 3-14 3 9h5" />
+    </>
+  ),
+  flux: (
+    <>
+      <path d="M4 18c3-1 4-4 4-6s1-5 4-6" />
+      <path d="M10 18c3-1 4-4 4-6s1-5 4-6" />
+      <path d="m16 4.5 2 1.5-1.3 2.2" />
+      <path d="M3 18h3" opacity="0.6" />
+    </>
+  ),
+  cavity: (
+    <>
+      <ellipse cx="12" cy="12" rx="9" ry="5.5" />
+      <ellipse cx="12" cy="12" rx="5" ry="2.8" />
+      <circle cx="12" cy="12" r="0.9" fill="currentColor" />
+    </>
+  ),
+  substation: (
+    <>
+      <path d="M12 3v18" />
+      <path d="M6 21 12 3l6 18" />
+      <path d="M4 7h16M6 12h12" />
+    </>
+  ),
+  smartgrid: (
+    <>
+      <circle cx="5" cy="6" r="2" />
+      <circle cx="19" cy="6" r="2" />
+      <circle cx="12" cy="12" r="2.4" />
+      <circle cx="5" cy="18" r="2" />
+      <circle cx="19" cy="18" r="2" />
+      <path d="m6.7 7.2 3.4 3.3M17.3 7.2l-3.4 3.3M6.7 16.8l3.4-3.3M17.3 16.8l-3.4-3.3" />
+    </>
+  ),
+  coil: (
+    <>
+      <path d="M3 12h2.5" />
+      <path d="M5.5 12c0-4 3-4 3 0s3 4 3 0 3-4 3 0 3 4 3 0" />
+      <path d="M18.5 12H21" />
+      <path d="M8 5.5h.01M16 18.5h.01M18 5h.01" strokeWidth="2.6" />
+    </>
+  ),
+  lens: (
+    <>
+      <path d="M12 3c3 3 3 15 0 18-3-3-3-15 0-18z" />
+      <path d="M2.5 12h6M15.5 12H21" />
+      <path d="m17.5 9 3.5-2M17.5 15l3.5 2" />
+    </>
+  ),
+  chain: (
+    <>
+      <rect x="2.8" y="9" width="9" height="6" rx="3" transform="rotate(-30 7.3 12)" />
+      <rect x="12.2" y="9" width="9" height="6" rx="3" transform="rotate(-30 16.7 12)" />
+    </>
+  ),
+  luck: (
+    <>
+      <path d="M12 3.5 14.4 9l5.6.4-4.3 3.7 1.4 5.6L12 15.6l-5.1 3.1 1.4-5.6L4 9.4 9.6 9z" />
+    </>
+  ),
+  cards: (
+    <>
+      <rect x="3" y="6" width="8" height="12" rx="1.6" />
+      <rect x="13" y="6" width="8" height="12" rx="1.6" />
+      <path d="M7 3.5h10" opacity="0.6" />
+    </>
+  ),
+  upgrade: (
+    <>
+      <path d="m6 11 6-6 6 6" />
+      <path d="m6 18 6-6 6 6" />
+    </>
+  ),
+  link: (
+    <>
+      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7L11.5 6.8" />
+      <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5" />
+    </>
+  ),
+  slot: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="3" strokeDasharray="3 2.4" />
+      <path d="M12 8.5v7M8.5 12h7" />
+    </>
+  ),
+  // Category glyphs
+  'cat-fission': (
+    <>
+      <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+      <ellipse cx="12" cy="12" rx="9" ry="3.6" />
+      <ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)" />
+      <ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)" />
+    </>
+  ),
+  'cat-control': (
+    <>
+      <path d="M6 4v16M12 4v16M18 4v16" />
+      <rect x="4" y="13" width="4" height="3" rx="1" fill="currentColor" />
+      <rect x="10" y="7" width="4" height="3" rx="1" fill="currentColor" />
+      <rect x="16" y="11" width="4" height="3" rx="1" fill="currentColor" />
+    </>
+  ),
+  'cat-pulse': <path d="M2.5 12h4l2-6 3.5 12 2.5-8 1.5 2h5.5" />,
+  'cat-grid': (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  'cat-exotic': (
+    <>
+      <path d="M12 2.5c.8 5 2.5 6.7 7.5 7.5-5 .8-6.7 2.5-7.5 7.5-.8-5-2.5-6.7-7.5-7.5 5-.8 6.7-2.5 7.5-7.5z" />
+      <path d="M19 16.5v4M17 18.5h4" />
+    </>
+  ),
   // UI glyphs
+  lock: (
+    <>
+      <rect x="5" y="10.5" width="14" height="10" rx="2" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  perk: <path d="M12 2.5 21.5 12 12 21.5 2.5 12z" />,
   pause: (
     <>
       <path d="M8.5 5.5v13M15.5 5.5v13" />
